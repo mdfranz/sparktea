@@ -499,6 +499,9 @@ subprocess, a few milliseconds to start.
 
 The bundled runtime is gomonty v0.1.0, based on Monty v1.2.0.
 
+For how gomonty compares with the other Go binding, monty-go, see
+[gomonty-v-montygo.md](gomonty-v-montygo.md) (assessed 2026-09-19).
+
 The top line shows the linked gomonty version and its embedded Monty release,
 alongside the selected model. Development pseudo-versions use a short commit
 hash so the header stays compact.
