@@ -9,6 +9,7 @@ once per configuration.
 
 | File | Contents |
 |---|---|
+| [model_test_results.md](model_test_results.md) | All 22 models across OpenRouter and Pydantic Gateway (Google, Anthropic, OpenAI) tested with and without Monty Code Mode |
 | [claude-5-5-monty-analysis.md](claude-5-5-monty-analysis.md) | Claude Haiku, Sonnet and Opus 5.5 (October 10, 2026): scores, cost, and a case-by-case review of the generated Python |
 | [monty-vs-cpython.md](monty-vs-cpython.md) | Six models on the Monty and CPython Code Mode backends (October 12, 2026): cost, retries, error types and interpreter speed |
 | [go-vs-python-pydantic-ai.md](go-vs-python-pydantic-ai.md) | GLM 5.3 Flash and Claude Haiku 5.5 on sparktea (pydantic-ai-go) and Python pydantic-ai with five backends (October 13, 2026): matched and stock CodeMode, CPython, harness Shell and Bubblewrap |

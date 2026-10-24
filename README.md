@@ -94,14 +94,16 @@ Mistral are unchanged.
 
 The implementation is in `cmd/sparktea/gateway.go` and needs no pydantic-ai-go
 changes. It mirrors pydantic-ai's `providers/gateway.py`, and only the OpenAI,
-Anthropic, and Google routes are covered. Groq and Bedrock are not. Gemini has
-been checked against a live gateway; the OpenAI and Anthropic routes have not.
+Anthropic, and Google routes are covered. Groq and Bedrock are not. All three
+routes (Google, Anthropic, and OpenAI) are verified against the live gateway.
 
 The model picker marks routed entries, for example `google via pydantic gateway ·
-gemini-3.8-flash`, and the local log's `turn_started` and `model_switched`
-entries carry `"route":"gateway"` or `"route":"direct"`. On the Logfire side,
-gateway spans are reported under service `PAIG`, with the request URL
-(`.../proxy/google-vertex/...`) as an attribute.
+gemini-3.8-flash`. In non-interactive mode (`-prompt` / `-script`), sparktea notes
+`sparktea: routing <provider>:<model> via pydantic gateway` to stderr. The local
+log's `turn_started` and `model_switched` entries carry `"route":"gateway"` or
+`"route":"direct"`. On the Logfire side, gateway spans are reported under
+service `PAIG`, with the request URL (`.../proxy/google-vertex/...`) as an
+attribute.
 
 ### Stalled streams
 

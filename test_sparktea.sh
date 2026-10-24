@@ -105,9 +105,12 @@ run -list-models
 # $stdout_file (the same path every run() call writes to) — this is the
 # full catalog list every later check (including the SPARKTEA_TEST_ALL_MODELS
 # loop below) reads from instead of re-reading a file that's since changed.
-mapfile -t catalog_lines <"$stdout_file"
+catalog_lines=()
+while IFS= read -r line || [ -n "$line" ]; do
+	catalog_lines+=("$line")
+done <"$stdout_file"
 no_keys_expected=1
-for var in OPENROUTER_API_KEY GEMINI_API_KEY GOOGLE_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY OPENAI_API_KEY; do
+for var in OPENROUTER_API_KEY GEMINI_API_KEY GOOGLE_API_KEY ANTHROPIC_API_KEY MISTRAL_API_KEY OPENAI_API_KEY PYDANTIC_AI_GATEWAY_API_KEY PAIG_API_KEY; do
 	if [ -n "${!var:-}" ]; then
 		no_keys_expected=0
 	fi
