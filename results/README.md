@@ -9,6 +9,7 @@ once per configuration.
 
 | File | Contents |
 |---|---|
+| [monty_basic_arith_results.md](monty_basic_arith_results.md) | Standardized Monty benchmark (`basic_arith`: sum of squares 1..100) run across all 22 models on OpenRouter and Pydantic Gateway |
 | [model_test_results.md](model_test_results.md) | All 22 models across OpenRouter and Pydantic Gateway (Google, Anthropic, OpenAI) tested with and without Monty Code Mode |
 | [claude-5-5-monty-analysis.md](claude-5-5-monty-analysis.md) | Claude Haiku, Sonnet and Opus 5.5 (October 10, 2026): scores, cost, and a case-by-case review of the generated Python |
 | [monty-vs-cpython.md](monty-vs-cpython.md) | Six models on the Monty and CPython Code Mode backends (October 12, 2026): cost, retries, error types and interpreter speed |
