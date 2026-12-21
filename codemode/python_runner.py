@@ -15,7 +15,8 @@ if sys.version_info < (3, 14):
 SCRIPT = "run_code.py"
 
 limit = int(os.environ.get("SPARKTEA_MAX_MEMORY", "0"))
-if limit:
+# macOS rejects lowering RLIMIT_AS, so scripts there run without a memory cap.
+if limit and sys.platform != "darwin":
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 
 

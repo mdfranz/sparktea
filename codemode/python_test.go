@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -115,8 +116,10 @@ func TestRunPythonErrorsAreRetries(t *testing.T) {
 		{"print('before')\nraise ValueError('bad')", "ValueError: bad"},
 		{"import numpy_does_not_exist", "ModuleNotFoundError:"},
 		{"import time\ntime.sleep(10)", "TimeoutError:"},
-		{"x = bytearray(1 << 30)", "MemoryError"},
 		{"x = 1\x00", "SyntaxError: source code string cannot contain null bytes"},
+	}
+	if runtime.GOOS != "darwin" { // no memory cap on macOS
+		cases = append(cases, struct{ code, prefix string }{"x = bytearray(1 << 30)", "MemoryError"})
 	}
 	for _, tc := range cases {
 		result, err := runPythonRaw(t, tc.code)
@@ -143,7 +146,7 @@ func TestRunPythonErrorsAreRetries(t *testing.T) {
 
 func TestRunPythonEnvironmentIsScrubbed(t *testing.T) {
 	t.Setenv("OPENROUTER_API_KEY", "secret")
-	got := runPython(t, "import os\n[os.environ.get('OPENROUTER_API_KEY'), os.getcwd() == os.environ['HOME']]")
+	got := runPython(t, "import os\n[os.environ.get('OPENROUTER_API_KEY'), os.path.samefile(os.getcwd(), os.environ['HOME'])]")
 	if want := []any{nil, true}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %#v, want %#v (API key hidden, HOME is the scratch dir)", got, want)
 	}

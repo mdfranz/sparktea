@@ -566,7 +566,8 @@ library. See `codemode/python.go`.
     `LOGFIRE_TOKEN` don't reach the script;
   - the 5-second timeout matches Monty's;
   - address space is capped at 512 MiB, since CPython needs more headroom
-    than Monty's 64 MiB heap;
+    than Monty's 64 MiB heap. macOS rejects this limit, so scripts there run
+    with no memory cap;
   - CPython's own recursion limit (1000) applies.
 - **Same behavior as Monty:** the last expression's value and `print()`
   output come back in the same shape as with Monty, and errors come back as
