@@ -261,7 +261,7 @@ func newChatModel(option modelOption, width, height int) (*chatModel, tea.Cmd) {
 	// CursorLine — any further empty rows below it (minInputHeight=2 means
 	// there's always at least one) fall back to FocusedStyle.Placeholder,
 	// which has the same no-background gap as Text above.
-	if bg := ta.FocusedStyle.CursorLine.GetBackground(); bg != nil {
+	if bg := ta.FocusedStyle.CursorLine.GetBackground(); bg != (lipgloss.NoColor{}) {
 		ta.FocusedStyle.Text = ta.FocusedStyle.Text.Background(bg)
 		ta.FocusedStyle.Placeholder = ta.FocusedStyle.Placeholder.Background(bg)
 		ta.FocusedStyle.EndOfBuffer = ta.FocusedStyle.EndOfBuffer.Background(bg)
@@ -527,7 +527,7 @@ func (m *chatModel) View() string {
 	// rather than a separate purple-highlighted title.
 	headerBg := m.input.FocusedStyle.CursorLine.GetBackground()
 	header := headerStyle.Render(title)
-	if headerBg != nil {
+	if headerBg != (lipgloss.NoColor{}) {
 		header = headerStyle.Background(headerBg).Width(m.width).Render(title)
 	}
 
@@ -555,7 +555,7 @@ func (m *chatModel) View() string {
 	// together they make the input box read as one solid background band
 	// full width and full height, not just the cursor's own row.
 	inputView := m.input.View()
-	if headerBg != nil {
+	if headerBg != (lipgloss.NoColor{}) {
 		inputView = padInputBackground(inputView, m.width, headerBg)
 	}
 
@@ -940,7 +940,7 @@ func (m *chatModel) switchModel(option modelOption) {
 	}
 	m.option = option
 	m.agent = newAgentFor(option)
-	logLocal(slog.LevelInfo, "model_switched", "provider", string(option.provider), "model", option.modelID)
+	logLocal(slog.LevelInfo, "model_switched", "provider", string(option.provider), "route", option.route(), "model", option.modelID)
 	m.note(fmt.Sprintf("— switched to %s —", option.label))
 }
 
@@ -1179,7 +1179,7 @@ func (m *chatModel) startStreamWithWebFetch(prompt string, webFetch bool) tea.Cm
 	}
 
 	go func() {
-		logLocal(slog.LevelInfo, "turn_started", "mode", "interactive", "provider", string(option.provider), "model", option.modelID, "web_search", searchEnabled, "web_fetch", webFetch, "code_mode", codeEnabled, "monty_remote", montyRemote)
+		logLocal(slog.LevelInfo, "turn_started", "mode", "interactive", "provider", string(option.provider), "route", option.route(), "model", option.modelID, "web_search", searchEnabled, "web_fetch", webFetch, "code_mode", codeEnabled, "monty_remote", montyRemote)
 		runTracer, runCtx := startRunTracer(ctx, "sparktea turn")
 		watchdog := newStallWatchdog(runCtx)
 		defer watchdog.stop()
@@ -1196,7 +1196,7 @@ func (m *chatModel) startStreamWithWebFetch(prompt string, webFetch bool) tea.Cm
 			ch <- streamErrMsg{err: err}
 			return
 		}
-		defer run.Close()
+		defer func() { _ = run.Close() }()
 		for event, err := range run.Events() {
 			watchdog.reset()
 			if err != nil {
@@ -1221,9 +1221,10 @@ func (m *chatModel) startStreamWithWebFetch(prompt string, webFetch bool) tea.Cm
 				case ai.NativeToolCallPart:
 					ch <- streamNoteMsg("🔎 " + part.ToolName)
 				case ai.ToolCallPart:
-					if part.ToolName == codemode.ToolName {
+					switch part.ToolName {
+					case codemode.ToolName:
 						ch <- streamNoteMsg("🐍 " + part.ToolName)
-					} else if part.ToolName == "web_fetch" {
+					case "web_fetch":
 						ch <- streamNoteMsg("🌐 " + part.ToolName)
 					}
 				}

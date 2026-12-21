@@ -3,7 +3,8 @@
 A terminal chat UI, built with [bubbletea](https://github.com/charmbracelet/bubbletea),
 for talking to any model [**pydantic-ai-go**](https://github.com/Kludex/pydantic-ai-go)
 supports — currently OpenRouter, Google Gemini, Anthropic, Mistral, and
-OpenAI, with more just an import away.
+OpenAI, with more just an import away. OpenAI, Anthropic, and Gemini can also
+be routed through the [Pydantic AI Gateway](#pydantic-ai-gateway).
 
 Launch it, pick a model, and chat. Responses stream in token-by-token,
 thinking traces render when a model exposes them, and conversation history
@@ -53,6 +54,7 @@ export GEMINI_API_KEY="..."   # or GOOGLE_API_KEY
 export ANTHROPIC_API_KEY="sk-ant-..."
 export MISTRAL_API_KEY="..."
 export OPENAI_API_KEY="sk-..."
+export PYDANTIC_AI_GATEWAY_API_KEY="pylf_v1_us_..."   # optional, see below
 go run ./cmd/sparktea
 ```
 
@@ -62,9 +64,46 @@ Keys:
 - `ANTHROPIC_API_KEY` — required for direct Anthropic (Claude) models.
 - `MISTRAL_API_KEY` — required for Mistral models.
 - `OPENAI_API_KEY` — required for direct OpenAI (GPT) models.
+- `PYDANTIC_AI_GATEWAY_API_KEY` (or `PAIG_API_KEY`) — routes the OpenAI,
+  Anthropic, and Gemini models through the Pydantic AI (Logfire) Gateway
+  instead.
 
 sparktea disables pydantic-ai-go's first-run stderr banner so it doesn't
 draw over the TUI or script output.
+
+### Pydantic AI Gateway
+
+When `PYDANTIC_AI_GATEWAY_API_KEY` is set, the OpenAI, Anthropic, and Gemini
+entries in the model picker go through the gateway. It takes precedence over
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY`. OpenRouter and
+Mistral are unchanged.
+
+- The gateway host comes from the region in the key (`pylf_v1_us_...` uses
+  `https://gateway-us.pydantic.dev/proxy`). Set
+  `PYDANTIC_AI_GATEWAY_BASE_URL` (or `PAIG_BASE_URL`) to override it, which is
+  required if the key does not follow that format. Use the proxy root; a
+  trailing route such as `/google-vertex` is trimmed.
+- OpenAI uses the `openai` route (Responses API), Anthropic the `anthropic`
+  route, and Gemini the `google-vertex` route (Vertex AI Express Mode). All
+  are authenticated with a bearer token. Gemini history is saved under the
+  provider name `google-cloud`, not `google`.
+- Each request carries a W3C `traceparent` header, so gateway spans join
+  sparktea's Logfire trace when `LOGFIRE_TOKEN` is set.
+- OpenAI history keeps the provider name `openai`, so `/save` sessions load
+  the same with or without the gateway.
+
+The implementation is in `cmd/sparktea/gateway.go` and needs no pydantic-ai-go
+changes. It mirrors pydantic-ai's `providers/gateway.py`, and only the OpenAI,
+Anthropic, and Google routes are covered. Groq and Bedrock are not. All three
+routes (Google, Anthropic, and OpenAI) are verified against the live gateway.
+
+The model picker marks routed entries, for example `google via pydantic gateway ·
+gemini-3.8-flash`. In non-interactive mode (`-prompt` / `-script`), sparktea notes
+`sparktea: routing <provider>:<model> via pydantic gateway` to stderr. The local
+log's `turn_started` and `model_switched` entries carry `"route":"gateway"` or
+`"route":"direct"`. On the Logfire side, gateway spans are reported under
+service `PAIG`, with the request URL (`.../proxy/google-vertex/...`) as an
+attribute.
 
 ### Stalled streams
 
@@ -96,6 +135,12 @@ make clean    # removes ./sparktea
 
 `make install` expects `~/.local/bin` to be on your `PATH`.
 
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `go vet ./...`,
+`go test -race ./...`, the offline CLI smoke test
+(`SPARKTEA_TEST_LIVE=0 ./test_sparktea.sh`), `golangci-lint` (configured in
+[`.golangci.yml`](.golangci.yml)), and `pyrunner` syntax and case-loading
+checks on pushes to `main` and pull requests.
+
 ## Usage
 
 - `↑`/`↓` (or `j`/`k`) to move through the model list, `enter` to select.
@@ -116,7 +161,7 @@ Type these instead of a message:
 | `/model` | Reopen the model picker mid-conversation; history carries over, even across providers. Known upstream bug: if the prior model left a `ThinkingPart` in history, the first turn on a different provider can fail — see `ISSUES.md`. |
 | `/usage` | Show session totals: requests, input/output tokens, tool calls, cost. A running total (tokens · cost) also shows in the header after each completed turn. |
 | `/clear` | Discard history and usage totals; start fresh without restarting. |
-| `/search` (or `/search on`/`off`) | Toggle native web search grounding (`ai.WebSearchTool`) for models that support it. OpenRouter, Gemini, and Anthropic models pick it up (or silently skip it if the underlying model doesn't do web search); Mistral's adapter doesn't implement pydantic-ai-go's native-tool interface at all, so sparktea leaves the tool out of the request entirely rather than send something the transport would reject — `/search on` on a Mistral model just notes that it's a no-op. OpenAI is excluded the same way for a different reason: pydantic-ai-go's Responses stream parser crashes the turn on a real web search call — see `ISSUES.md`. When a turn's answer cites pages, sparktea shows a "🔗 Sources:" list below it — providers surface this differently (Gemini's grounding chunks, Anthropic's search-result blocks, OpenRouter's annotations), so a page a model consulted without citing may not appear. Known upstream bug: turning search on can break the next turn if history has a prior thinking block — see `ISSUES.md`. |
+| `/search` (or `/search on`/`off`) | Toggle native web search grounding (`ai.WebSearchTool`) for models that support it. OpenRouter, Gemini, Anthropic, and OpenAI Responses support it (or silently skip it if the underlying model doesn't do web search). OpenAI search uses a temporary pydantic-ai-go fork pin to fix reasoning-history replay; see `ISSUES.md`. Mistral's adapter doesn't implement pydantic-ai-go's native-tool interface, so sparktea leaves the tool out rather than send something the transport would reject — `/search on` on Mistral just notes that it's a no-op. When a turn's answer cites pages, sparktea shows a "🔗 Sources:" list below it — providers surface this differently (Gemini's grounding chunks, Anthropic's search-result blocks, OpenRouter's annotations), so a page a model consulted without citing may not appear. |
 | `/get <url>` | Fetch a known HTTP(S) URL and load its normalized content into the conversation for follow-up questions. sparktea uses provider-native fetch when available and pydantic-ai-go's bounded, SSRF-protected local fallback otherwise. The model briefly confirms the retrieval; treat fetched pages as untrusted reference material. |
 | `/code` (or `/code on`/`off`) | Toggle Code Mode: gives the model a `run_code` tool that executes Python in a sandbox. Off by default. See "Code Mode" below. |
 | `/activity` (or `/activity on`/`off`) | Toggle the activity panel: a second scrolling column (right of the transcript) for thinking and tool-call notes, so the main transcript stays just the conversation. On by default; auto-hides below 100 terminal columns regardless of the toggle (too narrow for two columns), falling back to the old inline behavior — the status line notes when that's why you don't see it. |
@@ -238,9 +283,9 @@ summary table as `monty_codegen.sh`, so the same analysis works on both. Its
 | `shell` | Upstream Shell alternative | LocalWorkspace scratch directory only; it isolates nothing |
 | `shell-bwrap` | Upstream Shell alternative | Bubblewrap blocks writes outside scratch and network; host files remain readable |
 
-The runner needs `uv` to resolve and install its pinned dependencies; the
-shell runner needs `jq`. `shell-bwrap` also needs `bwrap` and working
-unprivileged user namespaces.
+The runner needs `uv` (with Python >= 3.14) to resolve and install its pinned
+dependencies; the shell runner needs `jq`. `shell-bwrap` also needs `bwrap` and
+working unprivileged user namespaces.
 
 ### Claude 5.5 Monty benchmark
 
@@ -360,8 +405,8 @@ one file per local calendar day. Log files and their directory are private to
 your user account (`0600` and `0700`, respectively) and are retained until
 you remove them.
 
-The logs record lifecycle events, selected provider/model, enabled modes,
-usage, tool names/outcomes, and error types. They never include prompts,
+The logs record lifecycle events, selected provider/model and route (`gateway`
+or `direct`), enabled modes, usage, tool names/outcomes, and error types. They never include prompts,
 responses, thinking, tool inputs/results, session identifiers, or credentials.
 For example, filter today's events with:
 
@@ -387,6 +432,12 @@ That's it — no other env vars needed. By default it targets Logfire's US
 region (`logfire-us.pydantic.dev`); set `LOGFIRE_ENDPOINT` for the EU region
 or a self-hosted collector. `OTEL_SERVICE_NAME` overrides the reported
 service name (default `sparktea`).
+
+When the [gateway](#pydantic-ai-gateway) is in use, it records its own span
+for each model request (service `PAIG`) in the same Logfire project,
+independent of `LOGFIRE_TOKEN`. sparktea sends a `traceparent` header so
+those spans can attach to sparktea's trace; without `LOGFIRE_TOKEN` they
+appear as root spans.
 
 Prompts, completions, tool inputs/results, and full request parameters are
 sent to Logfire by default so traces contain the context needed for debugging.
@@ -453,6 +504,9 @@ interpreter written in Rust, via its Go bindings,
 subprocess, a few milliseconds to start.
 
 The bundled runtime is gomonty v0.2.0, based on Monty v1.6.0.
+
+For how gomonty compares with the other Go binding, monty-go, see
+[gomonty-v-montygo.md](gomonty-v-montygo.md) (assessed 2026-09-19).
 
 The top line shows the linked gomonty version and its embedded Monty release,
 alongside the selected model. Development pseudo-versions use a short commit
@@ -526,7 +580,8 @@ When unset, execution stays in-process.
 ### Local CPython backend
 
 `-code-backend cpython` (with `-prompt` or `-script`) keeps the same
-`run_code` tool but runs the script in local CPython through pydantic-ai-go's
+`run_code` tool but runs the script in local CPython (>= 3.14; prefers
+`python3.14` on `PATH`, falling back to `python3`) through pydantic-ai-go's
 local workspace (`ai.NewLocalWorkspaceBackend`). It exists to measure what
 Monty's limits cost: the same tasks with the full language and standard
 library. See `codemode/python.go`.
@@ -541,7 +596,8 @@ library. See `codemode/python.go`.
     `LOGFIRE_TOKEN` don't reach the script;
   - the 5-second timeout matches Monty's;
   - address space is capped at 512 MiB, since CPython needs more headroom
-    than Monty's 64 MiB heap;
+    than Monty's 64 MiB heap. macOS rejects this limit, so scripts there run
+    with no memory cap;
   - CPython's own recursion limit (1000) applies.
 - **Same behavior as Monty:** the last expression's value and `print()`
   output come back in the same shape as with Monty, and errors come back as
@@ -563,7 +619,9 @@ different upstream Monty version.
 
 The startup list is a static catalog in `models.go`. Add an entry there —
 `{label, provider, modelID}` — to offer another OpenRouter, Gemini,
-Anthropic, Mistral, or OpenAI model ID. `~`-prefixed OpenRouter IDs are
+Anthropic, Mistral, or OpenAI model ID. With a gateway key set, Gemini,
+Anthropic, and OpenAI entries are routed through the gateway automatically
+(`newModel()` in `models.go`). `~`-prefixed OpenRouter IDs are
 OpenRouter's alias syntax (e.g. `~deepseek/deepseek-v4-flash-latest` always
 redirects to the newest snapshot in that family).
 
@@ -579,10 +637,14 @@ otherwise leave it out, since an adapter without that interface has any
 
 ## Updating pydantic-ai-go
 
-`pydantic-ai-go` is a normal Go module dependency, pinned to a tagged
-release in `go.mod` (currently v0.5.0). To move to a newer release:
+`go.mod` requires pydantic-ai-go v0.6.0 and temporarily replaces it with
+[mdfranz's fork](https://github.com/mdfranz/pydantic-ai-go) at commit
+`b7ca931` ([upstream PR #74](https://github.com/Kludex/pydantic-ai-go/pull/74)).
+The fork fixes OpenAI Responses reasoning-history replay. Once an upstream
+release includes the fix, remove the replacement and update the requirement:
 
 ```console
+go mod edit -dropreplace=github.com/Kludex/pydantic-ai-go
 go get github.com/Kludex/pydantic-ai-go@<version>
 go mod tidy
 ```

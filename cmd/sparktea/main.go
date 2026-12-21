@@ -56,7 +56,7 @@ func run() (exitCode int) {
 	if len(options) == 0 {
 		logLocal(slog.LevelWarn, "no_provider_keys")
 		fmt.Fprintln(os.Stderr, "sparktea: no API keys found.")
-		fmt.Fprintln(os.Stderr, "Set OPENROUTER_API_KEY, GEMINI_API_KEY (or GOOGLE_API_KEY), ANTHROPIC_API_KEY, and/or MISTRAL_API_KEY.")
+		fmt.Fprintln(os.Stderr, "Set OPENROUTER_API_KEY, GEMINI_API_KEY (or GOOGLE_API_KEY), ANTHROPIC_API_KEY, MISTRAL_API_KEY, OPENAI_API_KEY, and/or PYDANTIC_AI_GATEWAY_API_KEY.")
 		return 1
 	}
 
@@ -70,13 +70,14 @@ func run() (exitCode int) {
 
 	ctx := context.Background()
 	shutdownLogfire, err := initLogfire(ctx)
-	if err != nil {
+	switch {
+	case err != nil:
 		logLocalError("logfire_initialization_failed", err)
 		fmt.Fprintln(os.Stderr, "sparktea: logfire disabled:", err)
-	} else if logfireCapability != nil {
+	case logfireCapability != nil:
 		logLocal(slog.LevelInfo, "logfire_enabled")
 		fmt.Fprintln(os.Stderr, "sparktea: sending traces to Logfire ("+logfireEndpoint()+")")
-	} else {
+	default:
 		logLocal(slog.LevelInfo, "logfire_disabled")
 	}
 	defer func() {

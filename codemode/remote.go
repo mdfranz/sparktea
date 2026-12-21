@@ -245,11 +245,11 @@ func (c *CodeMode) runRemote(ctx context.Context, code string) (any, error) {
 // turn rather than retrying as script errors or falling back locally.
 func isRemoteScriptError(err error) bool {
 	var (
-		rPy    *remote.PythonError
-		rType  *remote.TypingError
-		lRT    *monty.RuntimeError
-		lSyn   *monty.SyntaxError
-		lType  *monty.TypingError
+		rPy   *remote.PythonError
+		rType *remote.TypingError
+		lRT   *monty.RuntimeError
+		lSyn  *monty.SyntaxError
+		lType *monty.TypingError
 	)
 	return errors.As(err, &rPy) ||
 		errors.As(err, &rType) ||

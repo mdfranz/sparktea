@@ -84,7 +84,7 @@ func WithTelemetryContent(enabled bool) Option {
 func New(opts ...Option) *CodeMode {
 	c := &CodeMode{
 		backend:   BackendMonty,
-		python:    "python3",
+		python:    defaultPython(),
 		tracer:    otel.Tracer("sparktea/codemode"),
 		limits:    defaultLimits(),
 		telemetry: otelmonty.Handler{},

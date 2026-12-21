@@ -518,11 +518,11 @@ func TestRunCodeDefaultFlattenFallback(t *testing.T) {
 }
 
 type fakeMontyBackend struct {
-	onNewRepl   func(opts monty.ReplOptions) (monty.ReplHandle, error)
-	replOpts    monty.ReplOptions
-	replClosed  atomic.Int32
-	feedCalls   atomic.Int32
-	lastCode    string
+	onNewRepl  func(opts monty.ReplOptions) (monty.ReplHandle, error)
+	replOpts   monty.ReplOptions
+	replClosed atomic.Int32
+	feedCalls  atomic.Int32
+	lastCode   string
 }
 
 func (b *fakeMontyBackend) NewRunner(string, monty.CompileOptions) (monty.RunnerHandle, error) {

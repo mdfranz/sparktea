@@ -16,9 +16,9 @@ backends, see
 [results/monty-vs-cpython.md](results/monty-vs-cpython.md).
 
 Versions:
-- pydantic-ai-go v0.5.0
+- pydantic-ai-go v0.6.0
 - gomonty v0.2.0 (Monty v1.6.0)
-- CPython: whatever `python3` is on `PATH` (3.11.2 in the benchmarks)
+- CPython: `python3.14` (or `python3` >= 3.14) on `PATH`
 
 ## Overview
 
@@ -291,7 +291,8 @@ start.
 `python_runner.py` makes CPython behave like the Monty backend, as far as the
 model can tell:
 
-1. **Memory cap:** sets `RLIMIT_AS` from `SPARKTEA_MAX_MEMORY` (512 MiB).
+1. **Memory cap:** sets `RLIMIT_AS` from `SPARKTEA_MAX_MEMORY` (512 MiB),
+   except on macOS, which rejects it; scripts there have no memory cap.
    CPython needs much more address space than Monty's 64 MiB heap just to
    start.
 2. **Parsing:** parses `run_code.py` with `ast`. If the last statement is an
@@ -362,7 +363,7 @@ status keeps only the exception type.
 | Runs in | the sparktea process (gomonty) | a `python3 -I` subprocess, through `ai.LocalWorkspaceBackend` |
 | Isolation | interpreter-level sandbox | none beyond a scratch directory and filtered environment |
 | Language and standard library | Monty's subset | full CPython |
-| Limits | 5 s, 64 MiB per-alloc in-process (heap on remote with `monty-alloc`), 100-frame recursion | 5 s, 512 MiB address space, 1000-frame recursion |
+| Limits | 5 s, 64 MiB per-alloc in-process (heap on remote with `monty-alloc`), 100-frame recursion | 5 s, 512 MiB address space (none on macOS), 1000-frame recursion |
 | Typical call (median) | 0.4 ms | 51 ms (0.2 ms of it running the script) |
 | Tool description | ~2,200 chars, plus a ~320-char instruction | ~570 chars, no instruction |
 | Interpreter span | `monty.run` / `monty.feed` (otelmonty) | `python.run` (sparktea) |
