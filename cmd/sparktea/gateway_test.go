@@ -81,7 +81,7 @@ func TestGatewayTransportHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
+	_ = resp.Body.Close()
 
 	if v := got.Get("Authorization"); v != "Bearer pylf_v1_us_abc" {
 		t.Fatalf("Authorization = %q", v)
