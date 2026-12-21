@@ -3,3 +3,4 @@
 .claude/worktrees/
 /pyrunner/.venv/
 /pyrunner/__pycache__/
+.codex/

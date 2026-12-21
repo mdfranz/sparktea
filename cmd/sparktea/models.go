@@ -32,8 +32,32 @@ type modelOption struct {
 	modelID  string
 }
 
-func (m modelOption) Title() string       { return m.label }
-func (m modelOption) Description() string { return fmt.Sprintf("%s · %s", m.provider, m.modelID) }
+func (m modelOption) Title() string { return m.label }
+func (m modelOption) Description() string {
+	if m.usesGateway() {
+		return fmt.Sprintf("%s via pydantic gateway · %s", m.provider, m.modelID)
+	}
+	return fmt.Sprintf("%s · %s", m.provider, m.modelID)
+}
+
+// usesGateway reports whether this option's requests go through the Pydantic
+// AI Gateway. Only OpenAI, Anthropic, and Gemini are routed.
+func (m modelOption) usesGateway() bool {
+	switch m.provider {
+	case providerOpenAI, providerAnthropic, providerGoogle:
+		return gatewayActive()
+	default:
+		return false
+	}
+}
+
+// route names how requests reach the provider, for the local log.
+func (m modelOption) route() string {
+	if m.usesGateway() {
+		return "gateway"
+	}
+	return "direct"
+}
 func (m modelOption) FilterValue() string { return m.label }
 
 // modelCatalog lists the models offered at startup. Add entries here to
@@ -73,13 +97,13 @@ func (m modelOption) apiKeyPresent() bool {
 	case providerOpenRouter:
 		return os.Getenv("OPENROUTER_API_KEY") != ""
 	case providerGoogle:
-		return os.Getenv("GOOGLE_API_KEY") != "" || os.Getenv("GEMINI_API_KEY") != ""
+		return os.Getenv("GOOGLE_API_KEY") != "" || os.Getenv("GEMINI_API_KEY") != "" || gatewayActive()
 	case providerAnthropic:
-		return os.Getenv("ANTHROPIC_API_KEY") != ""
+		return os.Getenv("ANTHROPIC_API_KEY") != "" || gatewayActive()
 	case providerMistral:
 		return os.Getenv("MISTRAL_API_KEY") != ""
 	case providerOpenAI:
-		return os.Getenv("OPENAI_API_KEY") != ""
+		return os.Getenv("OPENAI_API_KEY") != "" || gatewayActive()
 	default:
 		return false
 	}
@@ -98,8 +122,27 @@ func (m modelOption) newModel() ai.Model {
 		settings, _ := openrouter.Settings{Usage: &openrouter.UsageConfig{Include: true}}.Build()
 		return openrouter.NewModel(m.modelID, openrouter.WithDefaultSettings(settings))
 	case providerGoogle:
+		if key := gatewayAPIKey(); m.usesGateway() {
+			// The gateway's google-vertex route speaks Vertex AI Express Mode.
+			provider, err := google.NewVertexProviderConfig(google.VertexConfig{
+				APIKey:     key,
+				Endpoint:   gatewayRoute(gatewayBaseURL(key), "google-vertex"),
+				HTTPClient: gatewayHTTPClient(key),
+			})
+			if err != nil {
+				panic("sparktea: gateway google config: " + err.Error())
+			}
+			return google.NewModel(m.modelID, google.WithProvider(provider))
+		}
 		return google.NewModel(m.modelID)
 	case providerAnthropic:
+		if key := gatewayAPIKey(); m.usesGateway() {
+			// The adapter appends /messages to a base that already ends in /v1.
+			return anthropic.NewModel(m.modelID,
+				anthropic.WithAPIKey(key),
+				anthropic.WithBaseURL(gatewayRoute(gatewayBaseURL(key), "anthropic")+"/v1"),
+				anthropic.WithHTTPClient(gatewayHTTPClient(key)))
+		}
 		return anthropic.NewModel(m.modelID)
 	case providerMistral:
 		return mistral.NewModel(m.modelID)
@@ -109,6 +152,16 @@ func (m modelOption) newModel() ai.Model {
 		// do), while Responses grants it unconditionally for every model —
 		// see pydantic-ai-go's docs/native-tools.md. Responses is also what
 		// upstream's own docs use for the gpt-5.6 family specifically.
+		if key := gatewayAPIKey(); m.usesGateway() {
+			// Keep the provider name "openai" so saved history replays the
+			// same with or without the gateway.
+			return openai.NewResponsesModel(m.modelID, openai.WithProvider(openai.ProviderConfig{
+				Name:       "openai",
+				BaseURL:    gatewayRoute(gatewayBaseURL(key), "openai"),
+				APIKey:     key,
+				HTTPClient: gatewayHTTPClient(key),
+			}))
+		}
 		return openai.NewResponsesModel(m.modelID)
 	default:
 		panic("sparktea: unknown provider " + string(m.provider))

@@ -3,7 +3,8 @@
 A terminal chat UI, built with [bubbletea](https://github.com/charmbracelet/bubbletea),
 for talking to any model [**pydantic-ai-go**](https://github.com/Kludex/pydantic-ai-go)
 supports — currently OpenRouter, Google Gemini, Anthropic, Mistral, and
-OpenAI, with more just an import away.
+OpenAI, with more just an import away. OpenAI, Anthropic, and Gemini can also
+be routed through the [Pydantic AI Gateway](#pydantic-ai-gateway).
 
 Launch it, pick a model, and chat. Responses stream in token-by-token,
 thinking traces render when a model exposes them, and conversation history
@@ -53,6 +54,7 @@ export GEMINI_API_KEY="..."   # or GOOGLE_API_KEY
 export ANTHROPIC_API_KEY="sk-ant-..."
 export MISTRAL_API_KEY="..."
 export OPENAI_API_KEY="sk-..."
+export PYDANTIC_AI_GATEWAY_API_KEY="pylf_v1_us_..."   # optional, see below
 go run ./cmd/sparktea
 ```
 
@@ -62,9 +64,46 @@ Keys:
 - `ANTHROPIC_API_KEY` — required for direct Anthropic (Claude) models.
 - `MISTRAL_API_KEY` — required for Mistral models.
 - `OPENAI_API_KEY` — required for direct OpenAI (GPT) models.
+- `PYDANTIC_AI_GATEWAY_API_KEY` (or `PAIG_API_KEY`) — routes the OpenAI,
+  Anthropic, and Gemini models through the Pydantic AI (Logfire) Gateway
+  instead.
 
 sparktea disables pydantic-ai-go's first-run stderr banner so it doesn't
 draw over the TUI or script output.
+
+### Pydantic AI Gateway
+
+When `PYDANTIC_AI_GATEWAY_API_KEY` is set, the OpenAI, Anthropic, and Gemini
+entries in the model picker go through the gateway. It takes precedence over
+`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, and `GEMINI_API_KEY`. OpenRouter and
+Mistral are unchanged.
+
+- The gateway host comes from the region in the key (`pylf_v1_us_...` uses
+  `https://gateway-us.pydantic.dev/proxy`). Set
+  `PYDANTIC_AI_GATEWAY_BASE_URL` (or `PAIG_BASE_URL`) to override it, which is
+  required if the key does not follow that format. Use the proxy root; a
+  trailing route such as `/google-vertex` is trimmed.
+- OpenAI uses the `openai` route (Responses API), Anthropic the `anthropic`
+  route, and Gemini the `google-vertex` route (Vertex AI Express Mode). All
+  are authenticated with a bearer token. Gemini history is saved under the
+  provider name `google-cloud`, not `google`.
+- Each request carries a W3C `traceparent` header, so gateway spans join
+  sparktea's Logfire trace when `LOGFIRE_TOKEN` is set.
+- OpenAI history keeps the provider name `openai`, so `/save` sessions load
+  the same with or without the gateway.
+
+The implementation is in `cmd/sparktea/gateway.go` and needs no pydantic-ai-go
+changes. It mirrors pydantic-ai's `providers/gateway.py`, and only the OpenAI,
+Anthropic, and Google routes are covered. Groq and Bedrock are not. All three
+routes (Google, Anthropic, and OpenAI) are verified against the live gateway.
+
+The model picker marks routed entries, for example `google via pydantic gateway ·
+gemini-3.8-flash`. In non-interactive mode (`-prompt` / `-script`), sparktea notes
+`sparktea: routing <provider>:<model> via pydantic gateway` to stderr. The local
+log's `turn_started` and `model_switched` entries carry `"route":"gateway"` or
+`"route":"direct"`. On the Logfire side, gateway spans are reported under
+service `PAIG`, with the request URL (`.../proxy/google-vertex/...`) as an
+attribute.
 
 ### Stalled streams
 
@@ -174,9 +213,9 @@ one per provider, so it's the slowest and priciest check here.
 
 [`./monty_codegen.sh`](monty_codegen.sh) measures how well a model's generated Python runs on
 Monty. It sends 23 small tasks with known answers through `-code -prompt`.
-Most tasks are worded to tempt the model toward something Monty doesn't
-support (inheritance, generators, `match`, `enum`, `hashlib`, deep
-recursion; see Monty's
+Most tasks probe Monty compatibility, including inheritance, generators,
+`match`, `enum`, `hashlib`, and deep recursion. Monty v1.2.0 supports `match`
+and `hashlib`; see Monty's
 [limitations docs](https://github.com/pydantic/monty/tree/main/docs/limitations)).
 For each case it reports pass/fail, `run_code` calls, failed calls by error
 type, and the answer. Flags: `-m provider:model_id`, `-b cpython` to run the
@@ -362,8 +401,8 @@ one file per local calendar day. Log files and their directory are private to
 your user account (`0600` and `0700`, respectively) and are retained until
 you remove them.
 
-The logs record lifecycle events, selected provider/model, enabled modes,
-usage, tool names/outcomes, and error types. They never include prompts,
+The logs record lifecycle events, selected provider/model and route (`gateway`
+or `direct`), enabled modes, usage, tool names/outcomes, and error types. They never include prompts,
 responses, thinking, tool inputs/results, session identifiers, or credentials.
 For example, filter today's events with:
 
@@ -389,6 +428,12 @@ That's it — no other env vars needed. By default it targets Logfire's US
 region (`logfire-us.pydantic.dev`); set `LOGFIRE_ENDPOINT` for the EU region
 or a self-hosted collector. `OTEL_SERVICE_NAME` overrides the reported
 service name (default `sparktea`).
+
+When the [gateway](#pydantic-ai-gateway) is in use, it records its own span
+for each model request (service `PAIG`) in the same Logfire project,
+independent of `LOGFIRE_TOKEN`. sparktea sends a `traceparent` header so
+those spans can attach to sparktea's trace; without `LOGFIRE_TOKEN` they
+appear as root spans.
 
 Prompts, completions, tool inputs/results, and full request parameters are
 sent to Logfire by default so traces contain the context needed for debugging.
@@ -452,6 +497,11 @@ interpreter written in Rust, via its Go bindings,
 [**gomonty**](https://github.com/mdfranz/gomonty) — no Docker, no
 subprocess, a few milliseconds to start.
 
+The bundled runtime is gomonty v0.1.0, based on Monty v1.2.0.
+
+For how gomonty compares with the other Go binding, monty-go, see
+[gomonty-v-montygo.md](gomonty-v-montygo.md) (assessed 2026-09-19).
+
 The top line shows the linked gomonty version and its embedded Monty release,
 alongside the selected model. Development pseudo-versions use a short commit
 hash so the header stays compact.
@@ -463,15 +513,15 @@ Sandboxing guarantees:
 - Only part of the stdlib exists, each module covering a slice of CPython's
   surface: `sys`, `typing`, `math`, `json`, `re`, `unicodedata`, `datetime`,
   `pathlib`, `os`, `collections`, `itertools`, `functools`, `dataclasses`,
-  `asyncio`, `base64`, `binascii`, `copy`, `random`, and `time`. No
-  third-party imports. Notably **not** available: `statistics`, `enum`,
-  `hashlib`, `heapq`, `bisect`, `decimal`, `textwrap`, and anything
+  `asyncio`, `base64`, `binascii`, `copy`, `random`, `time`, `hashlib`, and
+  `bisect`. No third-party imports. Notably **not** available: `statistics`, `enum`,
+  `heapq`, `decimal`, `textwrap`, and anything
   network/process/thread-related (`urllib`, `socket`, `subprocess`,
   `threading`). Missing builtins include `dir`, `globals`, `vars`, `compile`,
-  `callable`, `complex`, and `input`; missing names in present modules include
-  `functools.lru_cache`, `dataclasses.field`/`fields`/`replace`, and
+  `callable` and `input`; missing names in present modules include
+  `functools.lru_cache`, `dataclasses.fields`/`replace`, and
   `asyncio.create_task`.
-- Also unsupported: class inheritance, generator functions/`yield`, `match`,
+- Also unsupported: class inheritance, generator functions/`yield`,
   `del`, `async with`/`async for`, and PEP 695 type aliases.
 - Built-in exceptions take zero or one string argument (`ValueError('msg')`;
   `ValueError(1)` or `ValueError('a', 'b')` fails with a misleadingly worded
@@ -480,13 +530,13 @@ Sandboxing guarantees:
   frames of recursion, so a runaway script can't stall the TUI.
 
 When `/code` is on, a short instruction is also added to the system prompt
-telling the model to avoid decorators, `match`, custom exception subclasses, and
-modules like `statistics` and `hashlib` (see
+telling the model to avoid method decorators, custom exception subclasses, and
+modules like `statistics` and `enum` (see
 `codemode/monty_instructions.txt`; the `run_code` descriptions are in
 `codemode/run_code_description.txt` and `codemode/run_code_python_description.txt`,
 shared with the Python runner). It is off with code mode, so plain chats are unaffected.
 
-`codemode/codemode_test.go` covers the binding and a Monty v1.0.1 acceptance
+`codemode/codemode_test.go` covers the binding and a Monty v1.2.0 acceptance
 matrix for useful language and standard-library features. The matrix guards
 the embedded runtime against drifting behind the Go API during later upgrades.
 
@@ -516,7 +566,8 @@ library. See `codemode/python.go`.
     `LOGFIRE_TOKEN` don't reach the script;
   - the 5-second timeout matches Monty's;
   - address space is capped at 512 MiB, since CPython needs more headroom
-    than Monty's 64 MiB heap;
+    than Monty's 64 MiB heap. macOS rejects this limit, so scripts there run
+    with no memory cap;
   - CPython's own recursion limit (1000) applies.
 - **Same behavior as Monty:** the last expression's value and `print()`
   output come back in the same shape as with Monty, and errors come back as
@@ -538,7 +589,9 @@ different upstream Monty version.
 
 The startup list is a static catalog in `models.go`. Add an entry there —
 `{label, provider, modelID}` — to offer another OpenRouter, Gemini,
-Anthropic, Mistral, or OpenAI model ID. `~`-prefixed OpenRouter IDs are
+Anthropic, Mistral, or OpenAI model ID. With a gateway key set, Gemini,
+Anthropic, and OpenAI entries are routed through the gateway automatically
+(`newModel()` in `models.go`). `~`-prefixed OpenRouter IDs are
 OpenRouter's alias syntax (e.g. `~deepseek/deepseek-v4-flash-latest` always
 redirects to the newest snapshot in that family).
 

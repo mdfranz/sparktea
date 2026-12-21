@@ -165,6 +165,9 @@ def add_tool_result(stderr: list[str], name: str, content: Any) -> None:
 
 
 def _set_memory_limit() -> None:
+    # macOS rejects lowering RLIMIT_AS; run without a memory cap there.
+    if sys.platform == "darwin":
+        return
     limit = 512 << 20
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 
